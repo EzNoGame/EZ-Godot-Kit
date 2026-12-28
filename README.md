@@ -22,6 +22,7 @@ A modular collection of reusable **C# subsystems and editor tooling for Godot 4 
 | **EZ-ItemSystem** | `EZ-Common` *(pairs with `EZ-ItemGenerator`)* | [README](EZ-ItemSystem/README.md) |
 | **EZ-ItemGenerator** | `EZ-ItemSystem` | [README](EZ-ItemGenerator/README.md) |
 | **EZ-AnimationQueue** | `EZ-Common` | [README](EZ-AnimationQueue/README.md) |
+| **EZ-ActionStack** | None | [README](EZ-ActionStack/README.md) |
 
 ### Module Dependencies
 
@@ -34,6 +35,7 @@ flowchart TD
     ItemSystem["EZ-ItemSystem"]
     ItemGen["EZ-ItemGenerator (EditorPlugin)"]
     AnimQueue["EZ-AnimationQueue"]
+    ActionStack["EZ-ActionStack"]
 
     Bootloader --> Common
     Save --> Common
@@ -59,7 +61,8 @@ flowchart TD
        ├── EZ-Menus/
        ├── EZ-ItemSystem/
        ├── EZ-ItemGenerator/     # Optional EditorPlugin
-       └── EZ-AnimationQueue/
+       ├── EZ-AnimationQueue/
+       └── EZ-ActionStack/
    ```
 
 2. Build your C# solution in Godot (`Build` in the top-right toolbar or `dotnet build`).
