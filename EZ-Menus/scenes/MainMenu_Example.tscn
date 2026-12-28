@@ -1,0 +1,62 @@
+[gd_scene load_steps=3 format=3 uid="uid://6cnlg1e68w0w"]
+
+[ext_resource type="Script" uid="uid://c7t85mf0aj8dl" path="res://Menus/scripts/MainMenuController.cs" id="1_2obc3"]
+[ext_resource type="PackedScene" uid="uid://cvbwdqhc52hh3" path="res://Menus/scenes/OptionMenu_Example.tscn" id="2_i6fjs"]
+
+[node name="MainMenuExample" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 13
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -169.0
+offset_right = 169.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="PLAY" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+text = "PLAY"
+
+[node name="CONTINUE" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+text = "CONTINUE"
+
+[node name="OPTION" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+text = "OPTION"
+
+[node name="CREDIT" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+text = "CREDIT
+"
+
+[node name="QUIT" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 64
+text = "QUIT
+"
+
+[node name="OptionMenuExampple" parent="." instance=ExtResource("2_i6fjs")]
+layout_mode = 1
+
+[node name="MainMenuController" type="Node" parent="." node_paths=PackedStringArray("PlayButton", "ContinueButton", "OptionsButton", "CreditsButton", "QuitButton", "OptionsPanel")]
+script = ExtResource("1_2obc3")
+PlayButton = NodePath("../VBoxContainer/PLAY")
+ContinueButton = NodePath("../VBoxContainer/CONTINUE")
+OptionsButton = NodePath("../VBoxContainer/OPTION")
+CreditsButton = NodePath("../VBoxContainer/CREDIT")
+QuitButton = NodePath("../VBoxContainer/QUIT")
+OptionsPanel = NodePath("../OptionMenuExampple")
