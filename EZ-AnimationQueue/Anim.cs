@@ -143,8 +143,6 @@ public class ParallelWaitSpecificAnim : IAnim
     }
 }
 
-//test changes
-
 public static class Anim
 {
     public static IAnim Seq(params IAnim[] anims) => new SequenceAnimation(anims);
