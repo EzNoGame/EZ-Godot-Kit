@@ -1,12 +1,10 @@
-using EZSaveSystem.SaveSystem;
-
 namespace EZMenuSystem;
 
 /// <summary>
-/// Persisted player settings. Global (one Settings profile), not per-save.
+/// Persisted player settings. Global (stored in user://settings.json), not per-save.
 /// Values are stored raw; the consuming game decides how to apply them.
 /// </summary>
-public class SettingsData : ISaveData
+public class SettingsData
 {
     public int Version { get; set; }
 

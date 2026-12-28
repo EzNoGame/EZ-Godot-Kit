@@ -1,60 +1,119 @@
 using System;
 using System.IO;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using EZecs.Common;
-using EZSaveSystem.SaveSystem;
 using Godot;
 
 namespace EZMenuSystem;
 
 /// <summary>
-/// Autoload that owns the global "Settings" section of the save system.<br/>
-/// Registers the Settings section on SaveManager, pins it to a dedicated
-/// "Settings" profile, and loads on ready. Call SaveSettings() to persist.<br/>
-/// NOTE: SaveManager has a single current profile, and SaveSettings() leaves it
-/// on "Settings". That no longer cross-writes: the section is registered PINNED
-/// to that profile, so a whole-profile Save()/Load() here touches Settings alone
-/// and the game's own sections never land in the settings folder. A consuming
-/// game should still SelectProfile back to its own profile before gameplay IO.
+/// Autoload that owns global player settings and persists them directly to a JSON file
+/// (default: <c>user://settings.json</c>), completely decoupled from per-profile gameplay saves.
 /// </summary>
 public partial class GameSettings : GameAutoload<GameSettings>
 {
-    /// <summary>The save section and the profile it is pinned to. Public so a consuming game can
-    /// name them when it does whole-save housekeeping (pruning, migration) at boot.</summary>
-    public const string SectionName = "Settings";
-    public const string ProfileName = "Settings";
+    public const string DefaultSettingsPath = "user://settings.json";
+
+    [Export] public string SettingsPath { get; set; } = DefaultSettingsPath;
 
     public SettingsData Current { get; private set; } = new();
 
-    /// <summary>True once the persisted values have been read off disk into Current.</summary>
+    /// <summary>True once the persisted values have been read off disk (or defaults initialized) into Current.</summary>
     public bool IsLoaded { get; private set; }
 
-    /// <summary>Fired once Current holds the persisted values. A consumer that subscribes after
-    /// boot must check IsLoaded itself - the load completes within a frame or two of startup.</summary>
+    /// <summary>Awaitable task representing the initial load started in _Ready().</summary>
+    public Task Initialization { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Fired once Current holds the loaded values. A consumer that subscribes after
+    /// boot must check IsLoaded itself (or await Initialization).</summary>
     public Action Loaded { get; set; }
 
-    public override async void _Ready()
+    private readonly SemaphoreSlim _ioLock = new(1, 1);
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.General)
+    {
+        WriteIndented = true,
+        IncludeFields = true
+    };
+
+    private string GlobalSettingsPath =>
+        ProjectSettings.GlobalizePath(string.IsNullOrWhiteSpace(SettingsPath) ? DefaultSettingsPath : SettingsPath);
+
+    public override void _Ready()
     {
         base._Ready();
-
-        if (SaveManager.Instance == null) SaveManager.Initialize();
-        SaveManager.Instance.RegisterSection(SectionName, 1, new SettingsData(), typeof(SettingsData), profile: ProfileName);
-
-        var profilePath = ProjectSettings.GlobalizePath($"user://saves/{ProfileName}/");
-        if (Directory.Exists(profilePath)) SaveManager.Instance.SelectProfile(ProfileName);
-        else await SaveManager.Instance.CreateProfile(ProfileName);
-
-        await SaveManager.Instance.Load();
-        Current = SaveManager.Instance.Get<SettingsData>(SectionName);
-
-        IsLoaded = true;
-        Loaded?.Invoke();
+        Initialization = LoadSettingsAsync();
     }
 
-    public async Task SaveSettings()
+    private async Task LoadSettingsAsync()
     {
-        SaveManager.Instance.SelectProfile(ProfileName);
-        SaveManager.Instance.Set(SectionName, Current);
-        await SaveManager.Instance.Save();
+        await _ioLock.WaitAsync();
+        try
+        {
+            var path = GlobalSettingsPath;
+
+            if (!File.Exists(path))
+            {
+                Current = new SettingsData();
+                await WriteSettingsUnsafeAsync(path, CancellationToken.None);
+            }
+            else
+            {
+                var json = await File.ReadAllTextAsync(path);
+                var loaded = JsonSerializer.Deserialize<SettingsData>(json, JsonOptions);
+                if (loaded == null)
+                {
+                    GD.PushWarning($"[GameSettings] Settings file '{path}' was empty or invalid. Using defaults.");
+                    Current = new SettingsData();
+                }
+                else
+                {
+                    Current = loaded;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            GD.PushWarning($"[GameSettings] Failed to load settings: {e.Message}. Using defaults.");
+            Current = new SettingsData();
+        }
+        finally
+        {
+            _ioLock.Release();
+            IsLoaded = true;
+            Loaded?.Invoke();
+        }
+    }
+
+    public async Task SaveSettings(CancellationToken ct = default)
+    {
+        await _ioLock.WaitAsync(ct);
+        try
+        {
+            Current ??= new SettingsData();
+            await WriteSettingsUnsafeAsync(GlobalSettingsPath, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushError($"[GameSettings] Failed to save settings: {e.Message}");
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
+
+    private async Task WriteSettingsUnsafeAsync(string path, CancellationToken ct)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var tempPath = path + ".tmp";
+        var json = JsonSerializer.Serialize(Current, JsonOptions);
+        await File.WriteAllTextAsync(tempPath, json, ct);
+        File.Move(tempPath, path, overwrite: true);
     }
 }

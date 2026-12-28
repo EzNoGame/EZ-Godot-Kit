@@ -4,7 +4,6 @@
 ## Dependencies
 - **EZ-Common** (`EZecs.Common`) — `MainMenuController` inherits `Controller<MainMenuController>`; `GameSettings` inherits `GameAutoload<GameSettings>`.
 - **EZ-Bootloader** (`EZBootLoader.BootLoader`) — `MainMenuController` uses `SceneKey` and `GameBootLoader.Instance.ChangeScene(...)` for optional button navigation.
-- **EZ-SaveSystem** (`EZSaveSystem.SaveSystem`) — `SettingsData` implements `ISaveData`, and `GameSettings` persists it. *(See the compatibility note in [Gotchas to Remember](#gotchas-to-remember) regarding `SaveManager` vs. `SaveService<TProfile>`.)*
 
 ## Files
 ### scripts/MainMenuController.cs (`EZMenuSystem`)
@@ -23,10 +22,11 @@
 - **Does not apply settings to Godot subsystems**—your game reads `GameSettings.Instance.Current` and applies audio/display/locale changes however it prefers.
 
 ### scripts/SettingsData.cs (`EZMenuSystem`)
-- Plain C# `ISaveData` DTO holding raw player settings (`Version`, `MasterVolume`, `SfxVolume`, `MusicVolume`, `ResolutionIndex`, `VSync`, `MonitorIndex`, `WindowMode`, `Locale`, `HideContinueWhenUnavailable`) with sensible defaults in its parameterless constructor.
+- Plain C# DTO holding raw global player settings (`Version`, `MasterVolume`, `SfxVolume`, `MusicVolume`, `ResolutionIndex`, `VSync`, `MonitorIndex`, `WindowMode`, `Locale`, `HideContinueWhenUnavailable`) with sensible defaults in its parameterless constructor.
 
 ### scripts/GameSettings.cs (`EZMenuSystem`)
-- `GameAutoload<GameSettings>` singleton owning `SettingsData Current`, `bool IsLoaded`, `Action Loaded`, and `Task SaveSettings()`.
+- `GameAutoload<GameSettings>` singleton owning `SettingsData Current`, `bool IsLoaded`, `Task Initialization`, `Action Loaded`, and `Task SaveSettings(CancellationToken ct = default)`.
+- Persists `SettingsData` directly to `user://settings.json` (configurable via `SettingsPath`) using `System.Text.Json` and atomic `.tmp` file replacement—completely independent of `EZ-SaveSystem`.
 
 ### scenes/MainMenu_Example.tscn & scenes/OptionMenu_Example.tscn
 - Reference scenes demonstrating the node hierarchy and Inspector wiring for `MainMenuController` (attached to a child `Node` inside a `Control` root) and `OptionsPanelController` (attached to the `OptionMenu_Example` `Control` root).
@@ -36,9 +36,7 @@
 ## How to use
 
 ### Step 1: Register `GameSettings` as an Autoload
-Register `GameSettings.cs` in **Project Settings -> Globals -> Autoload** so `GameSettings.Instance` is available before your Main Menu loads.
-
-*(Note: check the `EZ-SaveSystem` compatibility note below before compiling `GameSettings.cs` with the current `SaveService<TProfile>` version of `EZ-SaveSystem`.)*
+Register `GameSettings.cs` in **Project Settings -> Globals -> Autoload** so `GameSettings.Instance` is available before your Main Menu loads. On first launch, it automatically creates `user://settings.json` with default values.
 
 ---
 
@@ -111,11 +109,16 @@ public partial class GameMainMenuBinder : Node
 ---
 
 ### Step 4: Apply Persisted Settings on Boot
-`GameSettings` loads asynchronously in `_Ready()`. Check `IsLoaded` and subscribe to `Loaded` to apply saved settings as soon as they finish reading from disk:
+`GameSettings` loads asynchronously in `_Ready()`. Either await `GameSettings.Instance.Initialization` in your boot scene, or check `IsLoaded` and subscribe to `Loaded` to apply saved settings as soon as they finish reading from disk:
 
 ```csharp
 using EZMenuSystem;
 
+// Option A: Await in your boot scene
+await GameSettings.Instance.Initialization;
+ApplySettings(GameSettings.Instance.Current);
+
+// Option B: Subscribe from any scene/controller
 if (GameSettings.Instance.IsLoaded)
 {
     ApplySettings(GameSettings.Instance.Current);
@@ -129,7 +132,6 @@ else
 ---
 
 ### Gotchas to Remember
-- **`GameSettings.cs` currently targets the legacy `SaveManager` API.** The current `EZ-SaveSystem` in this kit uses generic `SaveService<TProfile>` + `IProfile` instead of `SaveManager` (`RegisterSection`, `CreateProfile`, `Load`). If you use `EZ-Menus` alongside the current `EZ-SaveSystem`, update `GameSettings.cs` to back `SettingsData` with a `SaveService<SettingsProfile>` (or your own JSON file).
 - **`MainMenuController` inherits `Node` (via `Controller<T>`), not `Control`.** Attach it to a child `Node` inside your Main Menu scene (as in `MainMenu_Example.tscn`), not directly to the root `Control`.
 - **Check `ext_resource` paths in the example `.tscn` files.** `MainMenu_Example.tscn` and `OptionMenu_Example.tscn` reference `res://Menus/...`; if you place this folder under `res://addons/EZ-Menus/`, re-link those script/scene references or copy them as starting templates.
 - **Both `Action` callbacks and `SceneKey` navigation execute.** If you assign both `OnPlayPressed` and `PlayScene`, `OnPlayPressed` runs first and then `GameBootLoader.Instance.ChangeScene(PlayScene)` is called.

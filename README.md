@@ -18,7 +18,7 @@ A modular collection of reusable **C# subsystems and editor tooling for Godot 4 
 | **EZ-Common** | None | [README](EZ-Common/README.md) |
 | **EZ-Bootloader** | `EZ-Common` | [README](EZ-Bootloader/README.md) |
 | **EZ-SaveSystem** | `EZ-Common` | [README](EZ-SaveSystem/README.md) |
-| **EZ-Menus** | `EZ-Common`, `EZ-Bootloader`, `EZ-SaveSystem` | [README](EZ-Menus/README.md) |
+| **EZ-Menus** | `EZ-Common`, `EZ-Bootloader` | [README](EZ-Menus/README.md) |
 | **EZ-ItemSystem** | `EZ-Common` *(pairs with `EZ-ItemGenerator`)* | [README](EZ-ItemSystem/README.md) |
 | **EZ-ItemGenerator** | `EZ-ItemSystem` | [README](EZ-ItemGenerator/README.md) |
 | **EZ-AnimationQueue** | `EZ-Common` | [README](EZ-AnimationQueue/README.md) |
@@ -42,7 +42,6 @@ flowchart TD
     ItemGen --> ItemSystem
     Menus --> Common
     Menus --> Bootloader
-    Menus --> Save
 ```
 
 ---
@@ -78,7 +77,7 @@ When combining multiple modules together, register your autoloads and coordinate
    - `GalleryAutoLoad.cs` (loads `EZ-ItemSystem` metadata asynchronously)
    - `AnimationQueueManager.cs` (global FIFO animation queue)
    - `BootLoaderAutoload.tscn` (scene with `GameBootLoader.cs` + your `AbstractLoadingScreen`)
-   - `GameSettings.cs` *(if using `EZ-Menus`; see note below)*
+   - `GameSettings.cs` *(if using `EZ-Menus`, persists global settings to `user://settings.json`)*
 
 2. **Await Async Startup in `GameRoot.cs` before entering the Main Menu**:
 
@@ -108,7 +107,6 @@ Refer to each module's `README.md` for full setup instructions, code examples, a
 
 ## Current Notes
 
-- **`EZ-Menus` & `EZ-SaveSystem` compatibility:** `EZ-Menus/scripts/GameSettings.cs` currently targets an earlier `SaveManager` API rather than the generic `SaveService<TProfile>` API in `EZ-SaveSystem`. If you include `EZ-Menus` in your build, update `GameSettings.cs` to use `SaveService<TProfile>` (or your own persistence layer). See [EZ-Menus/README.md](EZ-Menus/README.md) for details.
 - **`EZ-ItemSystem` requires `ItemRegistry` at compile time:** `GalleryAutoLoad` references `EZItemSystem.ItemSystem.ItemRegistry.RegisterAllItem(...)`. Either run `EZ-ItemGenerator`'s **Init** action to generate `res://Generated/ItemRegistry.g.cs` or provide your own `ItemRegistry` class before compiling.
 
 ---
