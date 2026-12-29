@@ -6,7 +6,7 @@
 
 ## Files
 ### IAction.cs (`EZActionStack.ActionStack`)
-- Defines `IAction<TContext>` and `ActionOutcome` (`Success`, `Cancelled`, `Failure`):
+- Defines `IAction<TContext>` and `ActionOutcome` (`Success`, `Fizzled`, `Cancelled`, `Failure`):
   - `bool MutateState => true` — override to `false` for non-mutating prefix steps (such as target selection or confirmation prompts) that may be safely cancelled before any game state commits.
   - `Task<ActionOutcome> Execute(TContext ctx, ActionBlock<TContext> block, CancellationToken ct, bool hasMutatedState)` — executes the step against the shared `ctx` and its owning `block`.
 
@@ -88,5 +88,5 @@ if (!committed)
 
 ## Gotchas to Remember
 - **Cancel is only valid before state commits.** Once any action with `MutateState == true` finishes, `hasMutatedState` becomes `true` for the rest of `Resolve(...)`, and returning `ActionOutcome.Cancelled` throws `InvalidOperationException`.
-- **Reserve `ActionOutcome.Failure` for invalid/unexpected states.** Normal gameplay no-ops (e.g., an AOE finding no valid targets) should return `ActionOutcome.Success`.
+- **Reserve `ActionOutcome.Failure` for invalid/unexpected states.** Normal gameplay no-ops (e.g., an AOE finding no valid targets, or a target removed by an earlier trigger before the action resolves) should return `ActionOutcome.Fizzled` — it skips the action quietly without logging a warning or marking state as mutated.
 - **Do not call `Resolve(...)` recursively from inside an action.** To run follow-up or reactive effects immediately, call `stack.PushBlock(reactionBlock)` instead—the active `Resolve` loop will execute the new block next before resuming the current one.

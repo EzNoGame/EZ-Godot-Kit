@@ -12,6 +12,7 @@ public interface IAction<TContext>
 public enum ActionOutcome
 {
     Success,
+    Fizzled,
     Cancelled,
     Failure,
 }

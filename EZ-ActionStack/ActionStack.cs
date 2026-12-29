@@ -94,10 +94,13 @@ public class ActionStack<TContext>
                     return false;
                 }
 
+                if (outcome == ActionOutcome.Fizzled)
+                    continue;
+
                 if (outcome == ActionOutcome.Failure)
                 {
                     GD.PushWarning(
-                        $"{action.GetType().Name} failed. Reserve ActionOutcome.Failure for unexpected/invalid state, not normal no-target outcomes.");
+                        $"{action.GetType().Name} failed. Reserve ActionOutcome.Failure for unexpected/invalid state; return ActionOutcome.Fizzled for normal gameplay no-ops.");
                 }
 
                 if (action.MutateState)

@@ -9,6 +9,7 @@ namespace EZActionStack.ActionStack;
 /// </summary>
 public class ActionBlock<TContext>
 {
+    private uint _contextBatchSequence = 0;
     private readonly Dictionary<string, object> _contexts = new();
     private readonly Queue<IAction<TContext>> _actions = new();
 
@@ -44,9 +45,20 @@ public class ActionBlock<TContext>
         return false;
     }
 
+    public uint TakeBatchSequence()
+    {
+        _contextBatchSequence++;
+        return _contextBatchSequence;
+    }
+
     public T GetContext<T>(string key, T defaultValue = default)
     {
         return TryGetContext<T>(key, out var value) ? value : defaultValue;
+    }
+
+    public T GetContext<T>(uint batchSequence, int selectionNumber)
+    {
+        return GetContext<T>("Batch_"+batchSequence+"_Selection_"+selectionNumber);
     }
 
     public bool HasContext(string key) => key != null && _contexts.ContainsKey(key);
