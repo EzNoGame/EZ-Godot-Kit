@@ -5,11 +5,15 @@ namespace MonsterBuilder_Prototype.addons.EZ_Godot_Kit.EZ_AnimationQueue;
 
 public class TweenAnimation : IAnimation
 {
-    public event Action OnStart;
-    public event Action OnEnd;
+    public AnimationState State => _state;
+    private AnimationState _state = AnimationState.Idle;
+    
+    public event Action<IAnimation> OnStart;
+    public event Action<IAnimation> OnEnd;
 
     private Node _tweenOwner;
     private Action<Tween> _aniamtion;
+    private Tween _tween;
 
     public TweenAnimation(Node tweenOwner, Action<Tween> aniamtion)
     {
@@ -19,21 +23,44 @@ public class TweenAnimation : IAnimation
     
     public void Start()
     {
-        OnStart?.Invoke();
-        var tween = _tweenOwner.CreateTween();
-        _aniamtion?.Invoke(tween);
-
-        if (!tween.HasTweeners())
+        if (_state != AnimationState.Idle)
         {
-            Stop();
+            GD.PrintErr("Delay animation state is " + _state.ToString());
+            return;
+        }
+        
+        _state = AnimationState.Running;
+        OnStart?.Invoke(this);
+        _tween = _tweenOwner.CreateTween();
+        _aniamtion?.Invoke(_tween);
+
+        if (!_tween.HasTweeners())
+        {
+            End();
             return;
         }
 
-        tween.Finished += Stop;
+        _tween.Finished += End;
     }
 
-    public void Stop()
+    private void End()
     {
-        OnEnd?.Invoke();
+        if (_state != AnimationState.Running)
+        {
+            GD.PrintErr("Delay animation state is " + _state.ToString());
+            return;
+        }
+
+        _state = AnimationState.End;
+        _tween.Finished -= End;
+        OnEnd?.Invoke(this);
+    }
+
+    public void ForceStop()
+    {
+        _tween.Kill();
+        _state = AnimationState.End;
+        _tween.Finished -= End;
+        OnEnd?.Invoke(this);
     }
 }

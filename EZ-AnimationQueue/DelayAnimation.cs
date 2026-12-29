@@ -6,8 +6,11 @@ namespace MonsterBuilder_Prototype.addons.EZ_Godot_Kit.EZ_AnimationQueue;
 
 public class DelayAnimation : IAnimation
 {
-    public event Action OnStart;
-    public event Action OnEnd;
+    public AnimationState State => _state;
+    private AnimationState _state = AnimationState.Idle;
+    
+    public event Action<IAnimation> OnStart;
+    public event Action<IAnimation> OnEnd;
     
     private float _duration;
     
@@ -20,14 +23,42 @@ public class DelayAnimation : IAnimation
     
     public void Start()
     {
+        if (_state != AnimationState.Idle)
+        {
+            GD.PrintErr("Delay animation state is " + _state.ToString());
+            return;
+        }
+        
+        _state = AnimationState.Running;
+        OnStart?.Invoke(this);
+
+        if (_duration <= 0)
+        {
+            End();
+            return;
+        }
+        
         var sceneTree = Engine.GetMainLoop() as SceneTree;
         _timer = sceneTree.CreateTimer(_duration);
-        _timer.Timeout += Stop;
+        _timer.Timeout += End;
     }
 
-    public void Stop()
+    private void End()
     {
-        _timer.Timeout -= Stop;
-        OnEnd?.Invoke();
+        if (_state != AnimationState.Running)
+        {
+            GD.PrintErr("Delay animation state is " + _state.ToString());
+            return;
+        }
+        _state = AnimationState.End;
+        _timer.Timeout -= End;
+        OnEnd?.Invoke(this);
+    }
+
+    public void ForceStop()
+    {
+        _timer.Timeout -= End;
+        _state = AnimationState.End;
+        OnEnd?.Invoke(this);
     }
 }

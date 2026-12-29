@@ -4,11 +4,12 @@ namespace MonsterBuilder_Prototype.addons.EZ_Godot_Kit.EZ_AnimationQueue;
 
 public interface IAnimation
 {
-    public event Action OnStart;
-    public event Action OnEnd;
+    public AnimationState State { get; }
+    public event Action<IAnimation> OnStart;
+    public event Action<IAnimation> OnEnd;
     
     public void Start();
-    public void Stop();
+    public void ForceStop();
 }
 
 public enum AnimationState
