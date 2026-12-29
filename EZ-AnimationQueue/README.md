@@ -1,133 +1,125 @@
 # EZ-AnimationQueue
-- **EZ-AnimationQueue is a composable, `async`/`await`-based animation queue and combinator DSL for Godot C#, supporting serial FIFO playback, immediate playback, `Tween`s, `AnimationPlayer` clips, and clean cancellation.**
+An event-driven, DAG-based animation system for Godot C#. Compose `Tween`s, `AnimationPlayer` clips, delays, custom animations, and nested sub-graphs into complex dependency graphs using `AnimationBuilder`.
 
-## Dependencies
-- **EZ-Common** (`EZecs.Common`) — `AnimationQueueManager` inherits `GameAutoload<AnimationQueueManager>`.
-
-## Files
-### Anim.cs (`EZAnimationQueue.AnimationQueue`)
-- Defines `IAnim` (`Task Play(CancellationToken ct)`), `ParallelMode` (`WaitAll`, `WaitAny`), `NamedAnimEntry(string Name, IAnim Anim)`, and the built-in combinators & leaf animations:
-  - `SequenceAnimation` — plays children strictly one after another.
-  - `ParallelAnimation` — starts all children together and awaits `Task.WhenAll` (`WaitAll`) or `Task.WhenAny` (`WaitAny`).
-  - `ParallelWaitSpecificAnim` — starts all named children together, completes as soon as the specified named animation finishes, and observes the remaining tasks so errors are logged via `GD.PushError`.
-  - `DelayAnimation` — waits for a duration in seconds via `Task.Delay`.
-  - `CallbackAnimation` — executes a synchronous `Action`.
-- Provides the `Anim` static factory class:
-  - `Anim.Seq(params IAnim[] anims)`
-  - `Anim.Para(ParallelMode mode, params IAnim[] anims)`
-  - `Anim.ParaSpec(string name, params NamedAnimEntry[] anims)`
-  - `Anim.Delay(float seconds)`
-  - `Anim.Do(Action action)`
-  - `Anim.Tree(AnimationPlayer player, string name, float customBlend = -1f)`
-
-### TweenAnim.cs (`EZAnimationQueue.AnimationQueue`)
-- Abstract `IAnim` base class for finite, code-driven Godot `Tween` animations bound to a Godot `Node` (`Owner`).
-- Enforces main-thread execution, validates `Owner` is alive and inside the scene tree, cancels automatically if `Owner` exits the tree or `ct` is cancelled, and kills the `Tween` in `finally`.
-
-### TreeAnim.cs (`EZAnimationQueue.AnimationQueue`)
-- `IAnim` wrapper around `AnimationPlayer.Play(name, customBlend)` that completes only when `AnimationFinished` fires for that specific clip name.
-- Stops the `AnimationPlayer` and cancels the task if `ct` is cancelled; throws `ArgumentException` if the clip does not exist.
-
-### AnimationQueueManager.cs (`EZAnimationQueue.AnimationQueue`)
-- `GameAutoload<AnimationQueueManager>` singleton providing a global FIFO animation queue:
-  - `Enqueue(IAnim anim, CancellationToken ct = default)` — fire-and-forget; errors are logged via `GD.PushError`, cancellations are ignored.
-  - `EnqueueAsync(IAnim anim, CancellationToken ct = default)` — returns a `Task` that completes after the queued animation finishes (or propagates cancellation/exceptions).
-  - `PlayNow(IAnim anim, CancellationToken ct = default)` — runs an `IAnim` immediately, bypassing the queue.
-- Cancels all active and queued entries automatically on `_ExitTree()`.
+Namespace: `MonsterBuilder_Prototype.addons.EZ_Godot_Kit.EZ_AnimationQueue`
 
 ---
 
-## How to use
+## 1. Creating Animations
 
-### Step 1: Register `AnimationQueueManager` as an Autoload
-Register `AnimationQueueManager.cs` in **Project Settings -> Globals -> Autoload**.
+Every animation implements `IAnimation` and follows a one-shot lifecycle: `Idle → Running → End`.
 
----
+### Built-in Leaf Animations
 
-### Step 2: Create Custom `TweenAnim` Subclasses
-Subclass `TweenAnim` and override `Build(Tween tween)` to declare finite tween steps:
+#### `TweenAnimation`
+Runs a Godot `Tween` bound to an owning `Node`. Automatically cleans up if the owner exits the scene tree.
 
 ```csharp
-using EZAnimationQueue.AnimationQueue;
-using Godot;
-
-namespace MyGame.Animations;
-
-public sealed class MoveToAnim : TweenAnim
+var lunge = new TweenAnimation(attackerNode, tween =>
 {
-    private readonly Node2D _target;
-    private readonly Vector2 _destination;
-    private readonly float _duration;
+    tween.TweenProperty(attackerNode, "global_position", targetPos, 0.2f)
+         .SetTrans(Tween.TransitionType.Cubic)
+         .SetEase(Tween.EaseType.Out);
+});
+```
 
-    public MoveToAnim(Node2D target, Vector2 destination, float duration) : base(target)
-    {
-        _target = target;
-        _destination = destination;
-        _duration = duration;
-    }
+#### `AnimationPlayerAnimation`
+Plays a finite (non-looping) clip on an `AnimationPlayer` and finishes when that specific clip completes.
 
-    protected override void Build(Tween tween)
-    {
-        tween.TweenProperty(_target, "global_position", _destination, _duration)
-             .SetTrans(Tween.TransitionType.Cubic)
-             .SetEase(Tween.EaseType.Out);
-    }
-}
+```csharp
+var slash = new AnimationPlayerAnimation(attackerAnimPlayer, "slash");
+```
+
+#### `DelayAnimation`
+Waits for a duration in seconds using Godot's `SceneTreeTimer` (pause-aware; `<= 0` finishes immediately).
+
+```csharp
+var pause = new DelayAnimation(0.15f);
+```
+
+#### Custom `IAnimation`
+Implement `IAnimation` for custom actions (instant callbacks, particle triggers, shaders, etc.):
+- `AnimationState State { get; }` (`Idle`, `Running`, `End`)
+- `event Action<IAnimation> OnStart;` / `event Action<IAnimation> OnEnd;`
+- `void Start()` — guard `State == AnimationState.Idle`, transition to `Running`, invoke `OnStart`, and eventually transition to `End` and invoke `OnEnd`.
+- `void ForceStop()` — guard `State == AnimationState.Running`, cancel any pending work, transition to `End`, and invoke `OnEnd`.
+
+*(Tip: `AnimationGraph` itself implements `IAnimation`, so any built graph can be nested inside another `AnimationBuilder`.)*
+
+---
+
+## 2. Building Graphs with `AnimationBuilder`
+
+Use `AnimationBuilder` to wire animations together without touching internal graph structures.
+
+### Quick One-Liners (`Sequence` & `Parallel`)
+
+```csharp
+// Play A -> B -> C in order
+AnimationGraph seq = AnimationBuilder.Sequence(windup, slash, recoil);
+
+// Play all at once and finish when all complete
+AnimationGraph para = AnimationBuilder.Parallel(hitFlash, screenShake, damagePop);
+```
+
+### Custom Dependency Graphs
+
+| Method | Purpose |
+| --- | --- |
+| `Start()` | Reset the builder to start constructing a new graph. |
+| `AddAnimation(anim, mode = WaitMode.ALL, isBlocking = true)` | Add an animation and return its `GraphNodeHandle`. `WaitMode.ALL` waits for all incoming links; `WaitMode.ANY` starts as soon as any incoming link finishes. Set `isBlocking: false` for fire-and-forget effects that shouldn't delay graph completion. |
+| `AddConnection(target, incoming)` | Make `target` wait for `incoming` (`incoming → target`). |
+| `Chain(params GraphNodeHandle[] nodes)` | Link handles sequentially (`nodes[0] → nodes[1] → ...`). |
+| `CreateAndGate(params GraphNodeHandle[] handles)` | Create a zero-duration join that completes when **all** given handles finish. |
+| `CreateOrGate(params GraphNodeHandle[] handles)` | Create a zero-duration join that completes when **any** given handle finishes. |
+| `Build()` | Return the constructed `AnimationGraph`. |
+
+### Full Example
+
+```csharp
+var builder = new AnimationBuilder();
+builder.Start();
+
+var windup   = builder.AddAnimation(new TweenAnimation(attacker, t => t.TweenProperty(attacker, "position", windupPos, 0.15f)));
+var slash    = builder.AddAnimation(new AnimationPlayerAnimation(attackerPlayer, "slash"));
+var hitVfx   = builder.AddAnimation(new AnimationPlayerAnimation(vfxPlayer, "blood_burst"), isBlocking: false);
+var hitShake = builder.AddAnimation(new TweenAnimation(camera, t => t.TweenProperty(camera, "offset", Vector2.Zero, 0.2f)));
+var timeout  = builder.AddAnimation(new DelayAnimation(0.5f));
+var recoil   = builder.AddAnimation(new TweenAnimation(attacker, t => t.TweenProperty(attacker, "position", startPos, 0.2f)), WaitMode.ANY);
+
+// windup -> slash, and windup -> hitVfx (non-blocking)
+builder.Chain(windup, slash);
+builder.AddConnection(hitVfx, windup);
+builder.AddConnection(hitShake, slash);
+
+// Mixed logic: start recoil when (slash AND hitShake) OR timeout finishes
+var impactDone = builder.CreateAndGate(slash, hitShake);
+builder.AddConnection(recoil, impactDone);
+builder.AddConnection(recoil, timeout);
+
+AnimationGraph attackGraph = builder.Build();
 ```
 
 ---
 
-### Step 3: Compose Animations with `Anim`
-Combine custom `TweenAnim`s, `AnimationPlayer` clips, callbacks, delays, and parallel groups into a single `IAnim` tree:
+## 3. Running and Stopping a Graph
 
 ```csharp
-using EZAnimationQueue.AnimationQueue;
-using Godot;
+attackGraph.OnStart += _ => GD.Print("Attack started");
+attackGraph.OnEnd   += _ => GD.Print("Attack finished");
 
-var attackSequence = Anim.Seq(
-    new MoveToAnim(attacker, targetPos, 0.2f),
-    Anim.Para(
-        ParallelMode.WaitAll,
-        Anim.Tree(attackerAnimPlayer, "slash"),
-        Anim.Do(() => AudioManager.PlaySlashSfx())
-    ),
-    Anim.Delay(0.15f),
-    new MoveToAnim(attacker, startPos, 0.25f)
-);
-```
+// Start all root animations (nodes with no incoming connections)
+attackGraph.Start();
 
-When you want several animations to start simultaneously but proceed as soon as one specific animation finishes (e.g., continue gameplay after the hit impact while lingering VFX finish on their own):
-
-```csharp
-var impact = Anim.ParaSpec(
-    "hit",
-    new NamedAnimEntry("hit", Anim.Tree(enemyAnimPlayer, "hit_flash")),
-    new NamedAnimEntry("particles", new FadeOutParticlesAnim(vfxNode, 1.2f))
-);
+// Cancel mid-flight: stops all currently running animations and prevents downstream ones from starting
+attackGraph.ForceStop();
 ```
 
 ---
 
-### Step 4: Queue or Play Immediately
-```csharp
-var queue = AnimationQueueManager.Instance;
-
-// Fire-and-forget: runs after any previously queued animations complete
-queue.Enqueue(attackSequence);
-
-// Awaitable: completes when this queued animation finishes
-await queue.EnqueueAsync(attackSequence, cancellationToken);
-
-// Bypass the queue and play immediately (e.g., ambient UI feedback)
-await queue.PlayNow(new MoveToAnim(banner, bannerPos, 0.3f), cancellationToken);
-```
-
----
-
-### Gotchas to Remember
-- **Always submit/start animations on Godot's main thread.** `Enqueue`, `EnqueueAsync`, `PlayNow`, and `TweenAnim.Play` throw `InvalidOperationException` if called off the main thread. (`TweenAnim` *does* allow cancellation to be requested from another thread.)
-- **Keep `TweenAnim.Build(Tween)` finite.** Do not call `tween.SetLoops()` without a finite count, and do not `Kill()` or replace the supplied `Tween`, or `Play()` will hang forever.
-- **`Anim.Delay` uses `Task.Delay` (real wall-clock time).** It ignores `Engine.TimeScale` and `SceneTree.Paused`. If you need pause-aware or time-scaled delays, create a `TweenAnim` using `tween.TweenInterval(seconds)`.
-- **`ParallelMode.WaitAny` and `Anim.ParaSpec` do not cancel sibling animations.** Unfinished siblings keep running to completion in the background.
-- **Cancel `TreeAnim` on the main thread.** `TreeAnim`'s cancellation callback invokes `_player.Stop()` directly.
-- **Queued roots run strictly one at a time.** If you want multiple animations to overlap inside the queue, wrap them in `Anim.Para(...)` or `Anim.ParaSpec(...)` inside a single enqueued root—or use `PlayNow(...)`.
+## Gotchas to Remember
+- **Animations and graphs are one-shot.** Once `State` reaches `End`, calling `Start()` again does nothing—create a fresh graph to replay.
+- **Keep leaf animations finite.** `AnimationPlayerAnimation` rejects looping clips, and `TweenAnimation` should not use infinite `SetLoops()`.
+- **Natural end vs. `ForceStop()`.** A graph finishes naturally once every `isBlocking: true` animation ends (any still-running `isBlocking: false` animations continue on their own). `ForceStop()` disconnects downstream triggers, immediately force-stops all currently running animations, and fires `OnEnd`.
+- **Cycles are rejected.** If a graph contains a cycle, `Start()` logs an error, transitions immediately to `End`, and fires `OnEnd` without starting any nodes.
+- **Godot node validity.** `TweenAnimation` and `AnimationPlayerAnimation` must run on Godot's main thread while their target nodes are valid and inside the scene tree; if a target node exits the tree mid-animation, the leaf force-stops cleanly so the graph won't hang.
