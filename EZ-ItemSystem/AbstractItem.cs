@@ -16,7 +16,6 @@ public abstract partial class AbstractItem
     }
 
     public abstract (string, string) GetID();
-    public abstract IItemState GetState();
 }
 
 /// <summary>
@@ -54,6 +53,4 @@ public abstract partial class AbstractItem<T> : AbstractItem where T : AbstractM
         }
         return (itemAttribute.ItemClass, itemAttribute.ID);
     }
-    
-    public abstract override IItemState GetState();
 }
