@@ -33,9 +33,12 @@ public class GraphNode
 
         foreach (var node in nodes)
         {
-            _incomingNodes.Add(node);
-            node.Animation.OnEnd += IncomingAnimationFinished;
-            node.AddOutgoingAnimation(this);
+            if (node == null) continue;
+            if (_incomingNodes.Add(node))
+            {
+                node.Animation.OnEnd += IncomingAnimationFinished;
+                node.AddOutgoingAnimation(this);
+            }
         }
     }
 
@@ -84,19 +87,24 @@ public class GraphNode
 public class GateAnimation : IAnimation
 {
     public AnimationState State => _state;
-    private AnimationState _state = AnimationState.End;
+    private AnimationState _state = AnimationState.Idle;
     public event Action<IAnimation> OnStart;
     public event Action<IAnimation> OnEnd;
+
     public void Start()
     {
-        OnStart?.Invoke(this);
+        if (_state != AnimationState.Idle) return;
+
         _state = AnimationState.Running;
+        OnStart?.Invoke(this);
         _state = AnimationState.End;
         OnEnd?.Invoke(this);
     }
 
     public void ForceStop()
     {
+        if (_state != AnimationState.Running) return;
+
         _state = AnimationState.End;
         OnEnd?.Invoke(this);
     }

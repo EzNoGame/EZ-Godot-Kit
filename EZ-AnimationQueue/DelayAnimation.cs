@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using Godot;
 
 namespace MonsterBuilder_Prototype.addons.EZ_Godot_Kit.EZ_AnimationQueue;
@@ -12,7 +11,7 @@ public class DelayAnimation : IAnimation
     public event Action<IAnimation> OnStart;
     public event Action<IAnimation> OnEnd;
     
-    private float _duration;
+    private readonly float _duration;
     
     private SceneTreeTimer _timer;
 
@@ -25,7 +24,7 @@ public class DelayAnimation : IAnimation
     {
         if (_state != AnimationState.Idle)
         {
-            GD.PrintErr("Delay animation state is " + _state.ToString());
+            GD.PrintErr("DelayAnimation state is " + _state.ToString());
             return;
         }
         
@@ -37,9 +36,15 @@ public class DelayAnimation : IAnimation
             End();
             return;
         }
-        
-        var sceneTree = Engine.GetMainLoop() as SceneTree;
-        _timer = sceneTree.CreateTimer(_duration);
+
+        if (Engine.GetMainLoop() is not SceneTree sceneTree)
+        {
+            GD.PrintErr("DelayAnimation could not access SceneTree.");
+            End();
+            return;
+        }
+
+        _timer = sceneTree.CreateTimer(_duration, processAlways: false);
         _timer.Timeout += End;
     }
 
@@ -47,18 +52,30 @@ public class DelayAnimation : IAnimation
     {
         if (_state != AnimationState.Running)
         {
-            GD.PrintErr("Delay animation state is " + _state.ToString());
+            GD.PrintErr("DelayAnimation state is " + _state.ToString());
             return;
         }
+
         _state = AnimationState.End;
-        _timer.Timeout -= End;
+        Cleanup();
         OnEnd?.Invoke(this);
     }
 
     public void ForceStop()
     {
-        _timer.Timeout -= End;
+        if (_state != AnimationState.Running) return;
+
         _state = AnimationState.End;
+        Cleanup();
         OnEnd?.Invoke(this);
+    }
+
+    private void Cleanup()
+    {
+        if (_timer != null)
+        {
+            _timer.Timeout -= End;
+            _timer = null;
+        }
     }
 }

@@ -13,21 +13,28 @@ public class AnimationGraph : IAnimation
     public event Action<IAnimation> OnStart;
     public event Action<IAnimation> OnEnd;
 
-    private HashSet<GraphNode> _graph = new HashSet<GraphNode>(); 
+    private readonly HashSet<GraphNode> _graph = new HashSet<GraphNode>();
+    private bool _isStarting;
 
-    public AnimationGraph(params  GraphNode[] nodes)
+    public AnimationGraph(params GraphNode[] nodes)
     {
+        if (nodes == null) return;
+
         foreach (var node in nodes)
         {
-            node.Animation.OnEnd += CheckEnd;
-            _graph.Add(node);
+            AddNode(node);
         }
     }
 
     public void AddNode(GraphNode node)
     {
-        node.Animation.OnEnd += CheckEnd;
-        _graph.Add(node);
+        if (node == null) return;
+        if (!_graph.Add(node)) return;
+
+        if (node.IsBlocking)
+        {
+            node.Animation.OnEnd += CheckEnd;
+        }
     }
     
     public void Start()
@@ -41,21 +48,35 @@ public class AnimationGraph : IAnimation
         if (HasCycle())
         {
             GD.PrintErr("there is a cycle in this animation tree, skipping");
+            _state = AnimationState.End;
+            foreach (var node in _graph)
+            {
+                if (node.IsBlocking)
+                {
+                    node.Animation.OnEnd -= CheckEnd;
+                }
+                node.UnsubscribeIncoming();
+            }
+            OnEnd?.Invoke(this);
             return;
         }
 
         _state = AnimationState.Running;
+        _isStarting = true;
         OnStart?.Invoke(this);
         
         foreach (var node in _graph)
         {
+            if (_state != AnimationState.Running) break;
             if (node.IncomingNodes.Count == 0)
             {
                 node.Animation.Start();
             }
         }
 
-        if (_graph.Count == 0 || _graph.ToList().TrueForAll(x => !x.IsBlocking))
+        _isStarting = false;
+
+        if (_state == AnimationState.Running && (_graph.Count == 0 || _graph.Where(x => x.IsBlocking).All(x => x.Animation.State == AnimationState.End)))
         {
             End();
         }
@@ -72,7 +93,10 @@ public class AnimationGraph : IAnimation
         _state = AnimationState.End;
         foreach (var node in _graph)
         {
-            node.Animation.OnEnd -= CheckEnd;
+            if (node.IsBlocking)
+            {
+                node.Animation.OnEnd -= CheckEnd;
+            }
         }
         
         OnEnd?.Invoke(this);
@@ -89,13 +113,16 @@ public class AnimationGraph : IAnimation
         _state = AnimationState.End;
         foreach (var node in _graph)
         {
-            node.Animation.OnEnd -= CheckEnd;
+            if (node.IsBlocking)
+            {
+                node.Animation.OnEnd -= CheckEnd;
+            }
             node.UnsubscribeIncoming();
         }
 
         foreach (var node in _graph)
         {
-            if(node.Animation.State == AnimationState.Running)
+            if (node.Animation.State == AnimationState.Running)
                 node.Animation.ForceStop();
         }
         
@@ -104,7 +131,9 @@ public class AnimationGraph : IAnimation
 
     private void CheckEnd(IAnimation obj)
     {
-        if (_graph.Where(x => x.IsBlocking).ToList().TrueForAll(x => x.Animation.State == AnimationState.End))
+        if (_isStarting || _state != AnimationState.Running) return;
+
+        if (_graph.Where(x => x.IsBlocking).All(x => x.Animation.State == AnimationState.End))
         {
             End();
         }
@@ -133,6 +162,8 @@ public class AnimationGraph : IAnimation
             var current = queue.Dequeue();
             foreach (var node in current.OutgoingNodes)
             {
+                if (!nodeMap.ContainsKey(node)) continue;
+
                 nodeMap[node]--;
                 if (nodeMap[node] == 0)
                 {

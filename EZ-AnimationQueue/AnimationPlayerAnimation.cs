@@ -24,12 +24,20 @@ public class AnimationPlayerAnimation : IAnimation
     {
         if (_state != AnimationState.Idle)
         {
-            GD.PrintErr("Delay animation state is " + _state.ToString());
+            GD.PrintErr("AnimationPlayerAnimation state is " + _state.ToString());
             return;
         }
         
         _state = AnimationState.Running;
         OnStart?.Invoke(this);
+
+        if (!GodotObject.IsInstanceValid(_player) || !_player.IsInsideTree())
+        {
+            GD.PrintErr("AnimationPlayerAnimation player is invalid or not inside scene tree.");
+            End();
+            return;
+        }
+
         var anim = _player.GetAnimation(_animationName);
 
         if (anim == null)
@@ -46,32 +54,57 @@ public class AnimationPlayerAnimation : IAnimation
             return;
         }
         
-        _player.Play(_animationName);
         _player.AnimationFinished += Stop;
+        _player.TreeExiting += OnPlayerTreeExiting;
+        _player.Play(_animationName);
     }
 
     private void Stop(StringName animName)
     {
-        _player.AnimationFinished -= Stop;
+        if (animName != _animationName) return;
         End();
+    }
+
+    private void OnPlayerTreeExiting()
+    {
+        if (_state == AnimationState.Running)
+        {
+            ForceStop();
+        }
     }
 
     private void End()
     {
         if (_state != AnimationState.Running)
         {
-            GD.PrintErr("Delay animation state is " + _state.ToString());
+            GD.PrintErr("AnimationPlayerAnimation state is " + _state.ToString());
             return;
         }
         
         _state = AnimationState.End;
+        Cleanup(stopPlayer: false);
         OnEnd?.Invoke(this);
     }
 
     public void ForceStop()
     {
-        _player.Stop(true); // keep consistent with tween animation, force stop should keep current state
+        if (_state != AnimationState.Running) return;
+
         _state = AnimationState.End;
+        Cleanup(stopPlayer: true);
         OnEnd?.Invoke(this);
+    }
+
+    private void Cleanup(bool stopPlayer)
+    {
+        if (GodotObject.IsInstanceValid(_player))
+        {
+            _player.AnimationFinished -= Stop;
+            _player.TreeExiting -= OnPlayerTreeExiting;
+            if (stopPlayer)
+            {
+                _player.Stop(true); // keep consistent with tween animation, force stop should keep current state
+            }
+        }
     }
 }
